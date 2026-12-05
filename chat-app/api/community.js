@@ -68,8 +68,8 @@ export default async function handler(req,res){
   }
   if(action==="channel"){
    if(!["owner","admin"].includes(m.role))return json(res,{error:"Only community admins can create channels."},403);
-   const name=clean(b.name).toLowerCase().replace(/[^\p{L}\p{N}-]+/gu,"-").replace(/^-|-$/g,"").slice(0,48);if(name.length<2)return json(res,{error:"Enter a channel name with at least 2 characters."},400);
-   const id=randomBytes(12).toString("hex");await sql`INSERT INTO community_channels(id,community_id,name) VALUES(${id},${communityId},${name})`;return json(res,{ok:true,id,name},201);
+   const name=clean(b.name).toLowerCase().replace(/[^\p{L}\p{N}-]+/gu,"-").replace(/^-|-$/g,"").slice(0,48),channelType=b.channelType==="voice"?"voice":"text";if(name.length<2)return json(res,{error:"Enter a channel name with at least 2 characters."},400);
+   const id=randomBytes(12).toString("hex");await sql`INSERT INTO community_channels(id,community_id,name,channel_type) VALUES(${id},${communityId},${name},${channelType})`;return json(res,{ok:true,id,name,channelType},201);
   }
   if(action==="send"){
    const channelId=clean(b.channelId),body=clean(b.body);if(body.length<1||body.length>3000)return json(res,{error:"Messages must be 1–3,000 characters."},400);
