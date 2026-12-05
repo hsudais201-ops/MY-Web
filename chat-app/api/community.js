@@ -11,6 +11,9 @@ async function schema(sql){
  await sql`CREATE TABLE IF NOT EXISTS community_channels (id TEXT PRIMARY KEY, community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, name TEXT NOT NULL, channel_type TEXT NOT NULL DEFAULT 'text', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
  await sql`CREATE TABLE IF NOT EXISTS community_messages (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES community_channels(id) ON DELETE CASCADE, community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, sender_key TEXT NOT NULL, sender_name TEXT NOT NULL, body TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
  await sql`CREATE INDEX IF NOT EXISTS community_messages_channel_idx ON community_messages(channel_id,created_at DESC)`;
+ await sql`CREATE TABLE IF NOT EXISTS voice_participants (community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, channel_id TEXT NOT NULL REFERENCES community_channels(id) ON DELETE CASCADE, username_key TEXT NOT NULL, username TEXT NOT NULL, last_seen TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(channel_id,username_key))`;
+ await sql`CREATE TABLE IF NOT EXISTS voice_signals (id BIGSERIAL PRIMARY KEY, community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, channel_id TEXT NOT NULL REFERENCES community_channels(id) ON DELETE CASCADE, sender_key TEXT NOT NULL, receiver_key TEXT NOT NULL, signal_type TEXT NOT NULL, payload JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
+ await sql`CREATE INDEX IF NOT EXISTS voice_signals_receiver_idx ON voice_signals(channel_id,receiver_key,id)`;
 }
 async function auth(sql,req){const username=clean(req.method==="GET"?req.query.username:req.body?.username),token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");if(!username||!token)return null;const rows=await sql`SELECT username,username_key FROM chat_sessions WHERE username_key=${key(username)} AND session_token_hash=${hash(token)} AND expires_at>NOW()`;return rows[0]||null}
 async function member(sql,communityId,user){const rows=await sql`SELECT role FROM community_members WHERE community_id=${communityId} AND username_key=${user.username_key}`;return rows[0]||null}
@@ -26,6 +29,13 @@ export default async function handler(req,res){
    const communityId=clean(req.query.communityId),m=await member(sql,communityId,user);if(!m)return json(res,{error:"You are not a member of this community."},403);
    if(action==="channels"){const channels=await sql`SELECT id,name,channel_type,created_at FROM community_channels WHERE community_id=${communityId} ORDER BY created_at`;const members=await sql`SELECT username,role FROM community_members WHERE community_id=${communityId} ORDER BY joined_at LIMIT 100`;return json(res,{channels,members,role:m.role})}
    if(action==="messages"){const channelId=clean(req.query.channelId),rows=await sql`SELECT id,sender_key,sender_name,body,created_at FROM community_messages WHERE community_id=${communityId} AND channel_id=${channelId} ORDER BY created_at DESC LIMIT 250`;return json(res,{messages:rows.reverse()})}
+   if(action==="voice-state"){
+    const channelId=clean(req.query.channelId),after=Math.max(0,Number(req.query.after)||0),exists=await sql`SELECT 1 FROM community_channels WHERE id=${channelId} AND community_id=${communityId} AND channel_type='voice'`;if(!exists.length)return json(res,{error:"Voice channel not found."},404);
+    await sql`DELETE FROM voice_participants WHERE channel_id=${channelId} AND last_seen<NOW()-INTERVAL '35 seconds'`;
+    const peers=await sql`SELECT username_key,username FROM voice_participants WHERE channel_id=${channelId} AND username_key<>${user.username_key} AND last_seen>NOW()-INTERVAL '35 seconds'`;
+    const signals=await sql`SELECT id,sender_key,signal_type,payload,created_at FROM voice_signals WHERE channel_id=${channelId} AND receiver_key=${user.username_key} AND id>${after} ORDER BY id LIMIT 100`;
+    return json(res,{peers,signals});
+   }
    return json(res,{error:"Unknown action."},400);
   }
   const b=req.body&&typeof req.body==="object"?req.body:{},action=b.action;
