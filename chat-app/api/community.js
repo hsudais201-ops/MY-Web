@@ -53,6 +53,19 @@ export default async function handler(req,res){
    return json(res,{ok:true,...rows[0]});
   }
   const communityId=clean(b.communityId),m=await member(sql,communityId,user);if(!m)return json(res,{error:"You are not a member of this community."},403);
+  if(action==="voice-join"||action==="voice-leave"){
+   const channelId=clean(b.channelId),exists=await sql`SELECT 1 FROM community_channels WHERE id=${channelId} AND community_id=${communityId} AND channel_type='voice'`;if(!exists.length)return json(res,{error:"Voice channel not found."},404);
+   if(action==="voice-join"){await sql`INSERT INTO voice_participants(community_id,channel_id,username_key,username,last_seen) VALUES(${communityId},${channelId},${user.username_key},${user.username},NOW()) ON CONFLICT(channel_id,username_key) DO UPDATE SET last_seen=NOW(),username=EXCLUDED.username`;return json(res,{ok:true})}
+   await sql`DELETE FROM voice_participants WHERE channel_id=${channelId} AND username_key=${user.username_key}`;await sql`DELETE FROM voice_signals WHERE channel_id=${channelId} AND (sender_key=${user.username_key} OR receiver_key=${user.username_key})`;return json(res,{ok:true});
+  }
+  if(action==="voice-signal"){
+   const channelId=clean(b.channelId),receiver=clean(b.receiver),type=clean(b.signalType),payload=b.payload;
+   if(!["offer","answer","ice","leave"].includes(type)||!payload||typeof payload!=="object")return json(res,{error:"Invalid voice signal."},400);
+   const active=await sql`SELECT 1 FROM voice_participants WHERE channel_id=${channelId} AND community_id=${communityId} AND username_key=${user.username_key} AND last_seen>NOW()-INTERVAL '35 seconds'`;
+   const target=await sql`SELECT 1 FROM voice_participants WHERE channel_id=${channelId} AND community_id=${communityId} AND username_key=${receiver} AND last_seen>NOW()-INTERVAL '35 seconds'`;
+   if(!active.length||!target.length)return json(res,{error:"Voice participant is no longer connected."},409);
+   await sql`INSERT INTO voice_signals(community_id,channel_id,sender_key,receiver_key,signal_type,payload) VALUES(${communityId},${channelId},${user.username_key},${receiver},${type},${JSON.stringify(payload)}::jsonb)`;return json(res,{ok:true},201);
+  }
   if(action==="channel"){
    if(!["owner","admin"].includes(m.role))return json(res,{error:"Only community admins can create channels."},403);
    const name=clean(b.name).toLowerCase().replace(/[^\p{L}\p{N}-]+/gu,"-").replace(/^-|-$/g,"").slice(0,48);if(name.length<2)return json(res,{error:"Enter a channel name with at least 2 characters."},400);
