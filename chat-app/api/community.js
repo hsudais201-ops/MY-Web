@@ -12,7 +12,7 @@ async function schema(sql){
  await sql`CREATE TABLE IF NOT EXISTS community_messages (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES community_channels(id) ON DELETE CASCADE, community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, sender_key TEXT NOT NULL, sender_name TEXT NOT NULL, body TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
  await sql`CREATE INDEX IF NOT EXISTS community_messages_channel_idx ON community_messages(channel_id,created_at DESC)`;
 }
-async function auth(sql,req){const username=clean(req.method==="GET"?req.query.username:req.body?.username),token=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");if(!username||!token)return null;const rows=await sql`SELECT username,username_key FROM chat_sessions WHERE username_key=${key(username)} AND session_token_hash=${hash(token)} AND expires_at>NOW()`;return rows[0]||null}
+async function auth(sql,req){const username=clean(req.method==="GET"?req.query.username:req.body?.username),token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");if(!username||!token)return null;const rows=await sql`SELECT username,username_key FROM chat_sessions WHERE username_key=${key(username)} AND session_token_hash=${hash(token)} AND expires_at>NOW()`;return rows[0]||null}
 async function member(sql,communityId,user){const rows=await sql`SELECT role FROM community_members WHERE community_id=${communityId} AND username_key=${user.username_key}`;return rows[0]||null}
 export default async function handler(req,res){
  if(req.method==="OPTIONS")return res.status(204).end();
@@ -45,7 +45,7 @@ export default async function handler(req,res){
   const communityId=clean(b.communityId),m=await member(sql,communityId,user);if(!m)return json(res,{error:"You are not a member of this community."},403);
   if(action==="channel"){
    if(!["owner","admin"].includes(m.role))return json(res,{error:"Only community admins can create channels."},403);
-   const name=clean(b.name).toLowerCase().replace(/[^\\p{L}\\p{N}-]+/gu,"-").replace(/^-|-$/g,"").slice(0,48);if(name.length<2)return json(res,{error:"Enter a channel name with at least 2 characters."},400);
+   const name=clean(b.name).toLowerCase().replace(/[^\p{L}\p{N}-]+/gu,"-").replace(/^-|-$/g,"").slice(0,48);if(name.length<2)return json(res,{error:"Enter a channel name with at least 2 characters."},400);
    const id=randomBytes(12).toString("hex");await sql`INSERT INTO community_channels(id,community_id,name) VALUES(${id},${communityId},${name})`;return json(res,{ok:true,id,name},201);
   }
   if(action==="send"){
