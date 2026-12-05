@@ -33,7 +33,7 @@ export default async function handler(req,res){
     const channelId=clean(req.query.channelId),after=Math.max(0,Number(req.query.after)||0),exists=await sql`SELECT 1 FROM community_channels WHERE id=${channelId} AND community_id=${communityId} AND channel_type='voice'`;if(!exists.length)return json(res,{error:"Voice channel not found."},404);
     await sql`DELETE FROM voice_participants WHERE channel_id=${channelId} AND last_seen<NOW()-INTERVAL '35 seconds'`;
     const peers=await sql`SELECT username_key,username FROM voice_participants WHERE channel_id=${channelId} AND username_key<>${user.username_key} AND last_seen>NOW()-INTERVAL '35 seconds'`;
-    const signals=await sql`SELECT id,sender_key,signal_type,payload,created_at FROM voice_signals WHERE channel_id=${channelId} AND receiver_key=${user.username_key} AND id>${after} ORDER BY id LIMIT 100`;
+    const signals=await sql`SELECT id,sender_key,signal_type,payload,created_at FROM voice_signals WHERE channel_id=${channelId} AND receiver_key=${user.username_key} AND id>${after} AND created_at>NOW()-INTERVAL '2 minutes' ORDER BY id LIMIT 100`;
     return json(res,{peers,signals});
    }
    return json(res,{error:"Unknown action."},400);
