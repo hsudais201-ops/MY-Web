@@ -66,6 +66,28 @@ export default async function handler(req,res){
    if(!active.length||!target.length)return json(res,{error:"Voice participant is no longer connected."},409);
    await sql`INSERT INTO voice_signals(community_id,channel_id,sender_key,receiver_key,signal_type,payload) VALUES(${communityId},${channelId},${user.username_key},${receiver},${type},${JSON.stringify(payload)}::jsonb)`;return json(res,{ok:true},201);
   }
+  if(action==="member-admin"){
+   const target=key(b.target),operation=clean(b.operation),newRole=clean(b.role);
+   if(!target||target===user.username_key)return json(res,{error:"You cannot manage your own membership here."},400);
+   const rows=await sql`SELECT username,role FROM community_members WHERE community_id=${communityId} AND username_key=${target}`;
+   if(!rows.length)return json(res,{error:"That member is no longer in this community."},404);
+   const targetRole=rows[0].role;
+   if(operation==="role"){
+    if(m.role!=="owner")return json(res,{error:"Only the community owner can change member roles."},403);
+    if(targetRole==="owner"||!["admin","member"].includes(newRole))return json(res,{error:"That role change is not allowed."},400);
+    await sql`UPDATE community_members SET role=${newRole} WHERE community_id=${communityId} AND username_key=${target}`;
+    return json(res,{ok:true,role:newRole});
+   }
+   if(operation==="kick"){
+    if(!["owner","admin"].includes(m.role))return json(res,{error:"You do not have permission to remove members."},403);
+    if(targetRole==="owner"||(m.role==="admin"&&targetRole!=="member"))return json(res,{error:"You cannot remove this member."},403);
+    await sql`DELETE FROM voice_participants WHERE community_id=${communityId} AND username_key=${target}`;
+    await sql`DELETE FROM voice_signals WHERE community_id=${communityId} AND (sender_key=${target} OR receiver_key=${target})`;
+    await sql`DELETE FROM community_members WHERE community_id=${communityId} AND username_key=${target}`;
+    return json(res,{ok:true});
+   }
+   return json(res,{error:"Unknown member action."},400);
+  }
   if(action==="channel"){
    if(!["owner","admin"].includes(m.role))return json(res,{error:"Only community admins can create channels."},403);
    const name=clean(b.name).toLowerCase().replace(/[^\p{L}\p{N}-]+/gu,"-").replace(/^-|-$/g,"").slice(0,48),channelType=b.channelType==="voice"?"voice":"text";if(name.length<2)return json(res,{error:"Enter a channel name with at least 2 characters."},400);
